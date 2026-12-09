@@ -97,6 +97,17 @@ export class QuotaExceededError extends Error {
   }
 }
 
+// Called after a request has failed. Throws for quota and expired sign-in so
+// the caller stops instead of carrying on with incomplete data.
+async function throwIfFatal(res, action) {
+  const errBody = await res.json().catch(() => ({}));
+  checkForQuotaError(res, errBody);
+  if (res.status === 401) {
+    throw new Error(`Google sign-in expired while ${action}. Sign in again.`);
+  }
+  return errBody;
+}
+
 function checkForQuotaError(res, errBody) {
   if (res.status === 403) {
     const reason = errBody?.error?.errors?.[0]?.reason;
@@ -144,7 +155,10 @@ export async function removeVideoFromPlaylists(videoId, playlistIds) {
     const listUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=${plId}&videoId=${videoId}&maxResults=1`;
     const listRes = await fetchWithAuth(listUrl);
     await trackQuota(1); // playlistItems.list = 1 unit
-    if (!listRes.ok) continue;
+    if (!listRes.ok) {
+      await throwIfFatal(listRes, 'removing a video');
+      continue;
+    }
     const listData = await listRes.json();
     const itemId = listData.items?.[0]?.id;
     if (!itemId) continue;
@@ -152,15 +166,20 @@ export async function removeVideoFromPlaylists(videoId, playlistIds) {
     const delUrl = `https://www.googleapis.com/youtube/v3/playlistItems?id=${itemId}`;
     const delRes = await fetchWithAuth(delUrl, { method: 'DELETE' });
     await trackQuota(50); // playlistItems.delete = 50 units
-    if (delRes.ok || delRes.status === 204) {
+    if (delRes.ok) {
       removed.push(plId);
+    } else {
+      await throwIfFatal(delRes, 'removing a video');
     }
   }
   return removed;
 }
 
-// No TTL - cache lives until manually cleared or force-refreshed
+// No TTL: the cache lives until it is cleared or a full refresh is forced.
 
+// Returns { videoIds, complete }. complete is false when a page failed for a
+// reason other than quota or sign-in (those throw), so the caller can skip
+// caching a partial list.
 async function fetchPlaylistItems(playlistId) {
   const videoIds = [];
   let pageToken = '';
@@ -168,7 +187,10 @@ async function fetchPlaylistItems(playlistId) {
     const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ''}`;
     const res = await fetchWithAuth(url);
     await trackQuota(1); // playlistItems.list = 1 unit
-    if (!res.ok) break;
+    if (!res.ok) {
+      await throwIfFatal(res, 'scanning your playlists');
+      return { videoIds, complete: false };
+    }
     const data = await res.json();
     for (const item of data.items || []) {
       const vid = item.snippet?.resourceId?.videoId;
@@ -176,7 +198,7 @@ async function fetchPlaylistItems(playlistId) {
     }
     pageToken = data.nextPageToken || '';
   } while (pageToken);
-  return videoIds;
+  return { videoIds, complete: true };
 }
 
 export async function buildPlaylistMap(onProgress, forceRefresh = false) {
@@ -216,14 +238,18 @@ export async function buildPlaylistMap(onProgress, forceRefresh = false) {
       fetched++;
       if (onProgress) onProgress(i + 1, playlists.length, false, false);
 
-      const videoIds = await fetchPlaylistItems(pl.id);
+      const { videoIds, complete } = await fetchPlaylistItems(pl.id);
 
-      newCache[pl.id] = {
-        id: pl.id,
-        title: pl.title,
-        itemCount: pl.itemCount,
-        videoIds,
-      };
+      // Only cache complete lists. A partial list cached next to the full
+      // item count would look up to date and be reused on every later run.
+      if (complete) {
+        newCache[pl.id] = {
+          id: pl.id,
+          title: pl.title,
+          itemCount: pl.itemCount,
+          videoIds,
+        };
+      }
 
       for (const vid of videoIds) {
         if (!map[vid]) map[vid] = [];

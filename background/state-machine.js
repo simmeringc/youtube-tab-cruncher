@@ -254,23 +254,38 @@ export async function handleMessage(message) {
           const entries = (playlistMap && playlistMap[tab.videoId]) || [];
           const plIds = entries.map(e => e.id);
           let removedCount = 0;
-          if (plIds.length > 0) {
-            const removed = await removeVideoFromPlaylists(tab.videoId, plIds);
-            removedCount = removed.length;
-            // Update the session playlistMap
-            if (playlistMap && playlistMap[tab.videoId]) {
-              delete playlistMap[tab.videoId];
+          try {
+            if (plIds.length > 0) {
+              const removed = await removeVideoFromPlaylists(tab.videoId, plIds);
+              removedCount = removed.length;
+              // Keep the session map in step with what was actually removed
+              const left = entries.filter(e => !removed.includes(e.id));
+              if (left.length > 0) playlistMap[tab.videoId] = left;
+              else delete playlistMap[tab.videoId];
               await chrome.storage.session.set({ playlistMap });
             }
+            state.results.push({
+              videoId: tab.videoId,
+              title: tab.title,
+              status: 'removed',
+              reason: removedCount > 0
+                ? `Removed from ${removedCount} playlist${removedCount !== 1 ? 's' : ''}`
+                : 'Not in any playlists',
+            });
+          } catch (err) {
+            if (err instanceof QuotaExceededError) {
+              state.quotaError = err.message;
+              state.status = 'complete';
+              state.currentTab = null;
+              await setState(state);
+              stopHeartbeat();
+              return { ok: true };
+            }
+            state.results.push({
+              videoId: tab.videoId, title: tab.title,
+              status: 'error', error: err.message,
+            });
           }
-          state.results.push({
-            videoId: tab.videoId,
-            title: tab.title,
-            status: 'removed',
-            reason: removedCount > 0
-              ? `Removed from ${removedCount} playlist${removedCount !== 1 ? 's' : ''}`
-              : 'Not in any playlists',
-          });
         }
         advance(state);
         await setState(state);
