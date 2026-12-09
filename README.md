@@ -16,6 +16,19 @@ A Chrome extension that turns a window full of YouTube tabs into a playlist. It 
   <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos" width="800">
 </p>
 
+## Contents
+
+1. [Overview](#overview)
+2. [How it works](#how-it-works)
+3. [Features](#features)
+4. [Requirements](#requirements)
+5. [Getting started](#getting-started)
+6. [Usage](#usage)
+7. [API quota](#api-quota)
+8. [Privacy](#privacy)
+9. [Troubleshooting](#troubleshooting)
+10. [Project structure](#project-structure)
+
 ## Overview
 
 You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
