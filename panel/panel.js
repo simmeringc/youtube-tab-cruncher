@@ -502,15 +502,10 @@ function startQuotaRefresh() {
 let countdownSeconds = 3;
 
 async function loadSettings() {
-  const settings = await chrome.storage.local.get(['reviewSeconds', 'devMode']);
+  const settings = await chrome.storage.local.get(['reviewSeconds']);
   countdownSeconds = settings.reviewSeconds || 3;
   $('countdown-value').textContent = countdownSeconds;
-  $('dev-mode-toggle').checked = !!settings.devMode;
 }
-
-$('dev-mode-toggle').addEventListener('change', (e) => {
-  chrome.storage.local.set({ devMode: e.target.checked });
-});
 
 function saveCountdownSetting() {
   chrome.storage.local.set({ reviewSeconds: countdownSeconds });
