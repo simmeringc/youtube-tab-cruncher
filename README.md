@@ -261,8 +261,10 @@ panel/
   panel.js                 # Rendering and button handlers
 assets/
   icon16.png               # Toolbar and extension icons
+  icon32.png
   icon48.png
   icon128.png
+  icon.svg                 # Vector source for the icon
   logo.png                 # README logo
 ```
 
