@@ -7,6 +7,15 @@ const DEFAULT_REVIEW_DELAY_MS = 3000;
 
 let reviewTimer = null;
 
+// Handlers read the stored state, change it and write it back, so two of them
+// running at once can finish the same review twice. Run them one at a time.
+let queue = Promise.resolve();
+function serialize(fn) {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
 function defaultState() {
   return {
     status: 'idle', // idle | loading | preview | starting | reviewing | paused | stopped | complete
@@ -56,7 +65,16 @@ function closeTab(tabId) {
   if (tabId) chrome.tabs.remove(tabId).catch(() => {});
 }
 
-export async function handleMessage(message) {
+// GET_STATE and START skip the queue: GET_STATE only reads, and START can
+// spend a long time on the network without blocking the other controls.
+export function handleMessage(message) {
+  if (message.type === 'GET_STATE' || message.type === 'START') {
+    return handleMessageNow(message);
+  }
+  return serialize(() => handleMessageNow(message));
+}
+
+async function handleMessageNow(message) {
   const state = await getState();
 
   switch (message.type) {
@@ -341,7 +359,11 @@ function scheduleProcessNext() {
   setTimeout(() => processNext(), 300);
 }
 
-async function processNext() {
+function processNext() {
+  return serialize(processNextNow);
+}
+
+async function processNextNow() {
   const state = await getState();
 
   if (state.status !== 'starting') return;
@@ -417,6 +439,7 @@ async function processNext() {
     state.status = 'reviewing';
     state.reviewUntil = Date.now() + delay;
     await setState(state);
+    clearTimeout(reviewTimer);
     reviewTimer = setTimeout(() => finishReview(), delay);
   } else {
     state.status = 'stopped';
@@ -487,15 +510,24 @@ async function rememberInPlaylist(videoId, playlistId) {
   await chrome.storage.session.set({ playlistMap });
 }
 
-async function finishReview() {
-  reviewTimer = null;
-  const state = await getState();
-  if (state.status !== 'reviewing') return;
-  await doFinishReview(state);
+function finishReview() {
+  return serialize(async () => {
+    clearTimeout(reviewTimer);
+    reviewTimer = null;
+    const state = await getState();
+    if (state.status !== 'reviewing') return;
+    // A timer left over from an earlier tab must not end this tab's countdown
+    if (state.reviewUntil && Date.now() < state.reviewUntil - 100) return;
+    await doFinishReview(state);
+  });
 }
 
-export async function onTabUpdated(tabId, changeInfo) {
+export function onTabUpdated(tabId, changeInfo) {
   if (changeInfo.status !== 'complete') return;
+  return serialize(() => onTabLoaded(tabId));
+}
+
+async function onTabLoaded(tabId) {
 
   const state = await getState();
   if (state.waitingForTabLoad !== tabId) return;
@@ -511,7 +543,11 @@ export async function onTabUpdated(tabId, changeInfo) {
   processNext();
 }
 
-export async function onTabRemoved(tabId) {
+export function onTabRemoved(tabId) {
+  return serialize(() => removeTabFromRun(tabId));
+}
+
+async function removeTabFromRun(tabId) {
   const state = await getState();
 
   if (state.status !== 'idle' && state.status !== 'complete' && state.status !== 'stopped') {
@@ -523,7 +559,11 @@ export async function onTabRemoved(tabId) {
   }
 }
 
-export async function onAlarm(alarm) {
+export function onAlarm(alarm) {
+  return serialize(() => handleAlarm(alarm));
+}
+
+async function handleAlarm(alarm) {
   if (alarm.name === HEARTBEAT_ALARM) {
     const state = await getState();
     if (state.status === 'reviewing' && state.reviewUntil && Date.now() >= state.reviewUntil) {
