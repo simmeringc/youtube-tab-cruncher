@@ -61,7 +61,7 @@ function showError(errorMsg, action) {
         <p>The YouTube Data API allows 10,000 units per day. Each video added costs 50 units (~200 adds/day). Scanning playlists costs 1 unit per page.</p>
         <div class="quota-links">
           <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noopener">Check your quota usage</a>
-          <a href="https://developers.google.com/youtube/v3/getting-started#quota" target="_blank" rel="noopener">YouTube API quota docs</a>
+          <a href="https://developers.google.com/youtube/data/getting-started#quota" target="_blank" rel="noopener">YouTube API quota docs</a>
         </div>
       </div>`;
     startQuotaCountdown(errEl);
@@ -119,8 +119,8 @@ function renderState(state) {
           <p>You can request a quota increase from Google if you need more.</p>
           <div class="quota-links">
             <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noopener">Check your quota usage</a>
-            <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas?service=youtube.googleapis.com" target="_blank" rel="noopener">Request quota increase</a>
-            <a href="https://developers.google.com/youtube/v3/getting-started#quota" target="_blank" rel="noopener">YouTube API quota docs</a>
+            <a href="https://support.google.com/youtube/contact/yt_api_form" target="_blank" rel="noopener">Request a quota extension</a>
+            <a href="https://developers.google.com/youtube/data/getting-started#quota" target="_blank" rel="noopener">YouTube API quota docs</a>
           </div>
         </div>`;
       quotaEl.classList.remove('hidden');
