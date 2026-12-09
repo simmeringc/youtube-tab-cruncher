@@ -10,7 +10,9 @@
   <img src="https://img.shields.io/badge/YouTube%20Data%20API-v3-FF0000.svg" alt="YouTube Data API v3">
 </p>
 
-A Chrome extension that turns a window full of YouTube tabs into a playlist. It walks through each tab, shows you the video, adds it to the playlist you picked and closes the tab.
+A Chrome extension that turns a window full of YouTube tabs into a playlist. You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
+
+Pick a destination playlist, hit **Go**, and the extension walks through each tab with a short countdown. It shows you the video, adds it to the playlist you picked and closes the tab. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
 
 <p align="center">
   <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos" width="800">
@@ -18,22 +20,15 @@ A Chrome extension that turns a window full of YouTube tabs into a playlist. It 
 
 ## Contents
 
-1. [Overview](#overview)
-2. [How it works](#how-it-works)
-3. [Features](#features)
-4. [Requirements](#requirements)
-5. [Getting started](#getting-started)
-6. [Usage](#usage)
-7. [API quota](#api-quota)
-8. [Privacy](#privacy)
-9. [Troubleshooting](#troubleshooting)
-10. [Project structure](#project-structure)
-
-## Overview
-
-You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
-
-Pick a destination playlist, hit **Go**, and the extension walks through each tab with a short countdown. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
+1. [How it works](#how-it-works)
+2. [Features](#features)
+3. [Requirements](#requirements)
+4. [Getting started](#getting-started)
+5. [Usage](#usage)
+6. [API quota](#api-quota)
+7. [Privacy](#privacy)
+8. [Troubleshooting](#troubleshooting)
+9. [Project structure](#project-structure)
 
 ## How it works
 
