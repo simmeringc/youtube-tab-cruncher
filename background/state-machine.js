@@ -178,6 +178,7 @@ async function handleMessageNow(message) {
         const playlistId = message.type === 'ADD_TO_DEFAULT'
           ? state.defaultPlaylistId
           : message.playlistId;
+        dropFailedRow(state, tab);
         if (tab && tab.isYouTube) {
           const outcome = await addAndRecord(state, tab, playlistId);
           if (outcome === 'quota') return { ok: true };
@@ -201,6 +202,7 @@ async function handleMessageNow(message) {
         reviewTimer = null;
         const tab = state.allTabs[state.currentIndex];
         const tabId = tab?.tabId;
+        dropFailedRow(state, tab);
         if (tab && tab.isYouTube) {
           // Look up which playlists contain this video
           const { playlistMap } = await chrome.storage.session.get('playlistMap');
@@ -284,6 +286,7 @@ async function handleMessageNow(message) {
       if (state.status === 'paused') {
         const tab = state.allTabs[state.currentIndex];
         const tabId = tab?.tabId;
+        dropFailedRow(state, tab);
         if (tab) {
           state.results.push({
             videoId: tab.videoId || null,
@@ -472,6 +475,16 @@ async function doFinishReview(state) {
   scheduleProcessNext();
 }
 
+// Whatever the user does after a failed add replaces its error row, so each
+// video appears once in the history and the totals.
+function dropFailedRow(state, tab) {
+  const last = state.results[state.results.length - 1];
+  if (state.status === 'paused' && tab && last && last.status === 'error' &&
+      last.videoId === tab.videoId) {
+    state.results.pop();
+  }
+}
+
 // A failed add leaves the tab open and pauses the run, so the video is not
 // lost. Skip, or add it to a playlist, to carry on.
 async function pauseOnFailedAdd(state) {
@@ -534,12 +547,12 @@ async function rememberInPlaylist(videoId, playlistId) {
 
 function finishReview() {
   return serialize(async () => {
-    clearTimeout(reviewTimer);
-    reviewTimer = null;
     const state = await getState();
     if (state.status !== 'reviewing') return;
     // A timer left over from an earlier tab must not end this tab's countdown
     if (state.reviewUntil && Date.now() < state.reviewUntil - 100) return;
+    clearTimeout(reviewTimer);
+    reviewTimer = null;
     await doFinishReview(state);
   });
 }
