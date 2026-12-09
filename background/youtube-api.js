@@ -148,6 +148,9 @@ export async function addVideoToPlaylist(playlistId, videoId) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     checkForQuotaError(res, err);
+    if (res.status === 401) {
+      throw new Error('Google sign-in expired while adding a video. Sign in again.');
+    }
     throw new Error(err.error?.message || `API error ${res.status}`);
   }
 

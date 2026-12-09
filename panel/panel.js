@@ -369,7 +369,8 @@ function buildItemRow(r, index, context) {
     ? `<button class="btn-icon" data-video-id="${r.videoId}" data-index="${index}" data-context="${context}" title="Add to selected playlist">+</button>`
     : '';
 
-  const badgeTitle = r.reason ? ` title="${esc(r.reason)}"` : '';
+  const why = r.reason || r.error;
+  const badgeTitle = why ? ` title="${esc(why)}"` : '';
   row.innerHTML = `
     ${thumbHtml}
     ${titleHtml}

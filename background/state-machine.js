@@ -179,7 +179,12 @@ async function handleMessageNow(message) {
           ? state.defaultPlaylistId
           : message.playlistId;
         if (tab && tab.isYouTube) {
-          if (await addAndRecord(state, tab, playlistId) === 'quota') return { ok: true };
+          const outcome = await addAndRecord(state, tab, playlistId);
+          if (outcome === 'quota') return { ok: true };
+          if (outcome === 'error') {
+            await setState(state);
+            return { ok: true };
+          }
         }
         advance(state);
         await setState(state);
@@ -453,7 +458,12 @@ async function doFinishReview(state) {
   const tabId = tab?.tabId;
 
   if (tab && tab.isYouTube) {
-    if (await addAndRecord(state, tab, state.defaultPlaylistId) === 'quota') return;
+    const outcome = await addAndRecord(state, tab, state.defaultPlaylistId);
+    if (outcome === 'quota') return;
+    if (outcome === 'error') {
+      await pauseOnFailedAdd(state);
+      return;
+    }
   }
 
   advance(state);
@@ -462,10 +472,21 @@ async function doFinishReview(state) {
   scheduleProcessNext();
 }
 
+// A failed add leaves the tab open and pauses the run, so the video is not
+// lost. Skip, or add it to a playlist, to carry on.
+async function pauseOnFailedAdd(state) {
+  clearTimeout(reviewTimer);
+  reviewTimer = null;
+  state.status = 'paused';
+  state.reviewUntil = null;
+  await setState(state);
+}
+
 // Adds the tab's video to a playlist and records the result. Skips the API
 // call when the playlist map says the playlist already holds the video, which
 // also covers the same video open in two tabs. Returns 'quota' after ending
-// the run on a quota error.
+// the run on a quota error, and 'error' when the add failed for another
+// reason.
 async function addAndRecord(state, tab, playlistId) {
   const base = { videoId: tab.videoId, title: tab.title, playlistId };
   if (await isInPlaylist(tab.videoId, playlistId)) {
@@ -491,6 +512,7 @@ async function addAndRecord(state, tab, playlistId) {
       return 'quota';
     }
     state.results.push({ ...base, status: 'error', error: err.message });
+    return 'error';
   }
 }
 
