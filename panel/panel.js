@@ -401,7 +401,7 @@ function renderResults(results) {
   const counts = {};
   for (const r of results) counts[r.status] = (counts[r.status] || 0) + 1;
 
-  const labels = { added: 'added', duplicate: 'duplicates', skipped: 'skipped', removed: 'removed', closed: 'closed', error: 'errors' };
+  const labels = { added: 'added', skipped: 'skipped', removed: 'removed', error: 'errors' };
   const parts = Object.entries(labels)
     .filter(([k]) => counts[k])
     .map(([k, v]) => `${counts[k]} ${v}`);

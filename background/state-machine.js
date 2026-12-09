@@ -1,4 +1,4 @@
-import { addVideoToPlaylist, removeVideoFromPlaylists, buildPlaylistMap, clearPlaylistMapCache, QuotaExceededError } from './youtube-api.js';
+import { addVideoToPlaylist, removeVideoFromPlaylists, buildPlaylistMap, QuotaExceededError } from './youtube-api.js';
 import { queryAllTabs, extractVideoId } from './tab-manager.js';
 
 const HEARTBEAT_ALARM = 'yt-pl-heartbeat';
@@ -109,11 +109,6 @@ export async function handleMessage(message) {
         fetched: mapResult.fetched,
       };
       await setState(loadingState);
-      return { ok: true };
-    }
-
-    case 'REFRESH_CACHE': {
-      await clearPlaylistMapCache();
       return { ok: true };
     }
 

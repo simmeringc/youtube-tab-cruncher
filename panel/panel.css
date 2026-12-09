@@ -473,9 +473,7 @@ a.item-title:hover {
 .badge[title] { cursor: help; }
 
 .badge-added     { background: var(--success-bg); color: var(--success-text); }
-.badge-duplicate { background: var(--warning-bg); color: var(--warning-text); }
 .badge-skipped   { background: var(--muted-bg);   color: var(--muted-text); }
-.badge-closed    { background: var(--muted-bg);   color: var(--muted-text); }
 .badge-error     { background: var(--error-bg);   color: var(--error-text); }
 .badge-removed   { background: var(--error-bg);   color: var(--error-text); }
 
