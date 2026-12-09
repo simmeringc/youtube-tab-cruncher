@@ -1,5 +1,7 @@
 // ── Quota Tracking ──────────────────────────────
-// YouTube API costs: list=1, insert=50, delete=50 per call
+// YouTube API costs: list=1, insert=50, delete=50 per call.
+// Google charges at least 1 unit even for a request that fails, so a failed
+// call is counted as 1 unit and only a successful call is counted at full cost.
 const DAILY_QUOTA = 10000;
 
 function getPacificDateString() {
@@ -19,6 +21,10 @@ async function trackQuota(units) {
   const usage = await getQuotaUsage();
   usage.units += units;
   await chrome.storage.local.set({ quotaUsage: usage });
+}
+
+async function trackRequest(res, cost) {
+  await trackQuota(res.ok ? cost : 1);
 }
 
 export async function getQuotaStats() {
@@ -69,7 +75,7 @@ export async function fetchPlaylists() {
   do {
     const url = `https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ''}`;
     const res = await fetchWithAuth(url);
-    await trackQuota(1); // playlists.list = 1 unit
+    await trackRequest(res, 1); // playlists.list = 1 unit
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       checkForQuotaError(res, err);
@@ -134,7 +140,7 @@ export async function addVideoToPlaylist(playlistId, videoId) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  await trackQuota(50); // playlistItems.insert = 50 units
+  await trackRequest(res, 50); // playlistItems.insert = 50 units
 
   if (res.status === 409) {
     return { success: true, duplicate: true };
@@ -154,7 +160,7 @@ export async function removeVideoFromPlaylists(videoId, playlistIds) {
     // Find the playlistItem ID for this video in this playlist
     const listUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=${plId}&videoId=${videoId}&maxResults=1`;
     const listRes = await fetchWithAuth(listUrl);
-    await trackQuota(1); // playlistItems.list = 1 unit
+    await trackRequest(listRes, 1); // playlistItems.list = 1 unit
     if (!listRes.ok) {
       await throwIfFatal(listRes, 'removing a video');
       continue;
@@ -165,7 +171,7 @@ export async function removeVideoFromPlaylists(videoId, playlistIds) {
 
     const delUrl = `https://www.googleapis.com/youtube/v3/playlistItems?id=${itemId}`;
     const delRes = await fetchWithAuth(delUrl, { method: 'DELETE' });
-    await trackQuota(50); // playlistItems.delete = 50 units
+    await trackRequest(delRes, 50); // playlistItems.delete = 50 units
     if (delRes.ok) {
       removed.push(plId);
     } else {
@@ -186,7 +192,7 @@ async function fetchPlaylistItems(playlistId) {
   do {
     const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ''}`;
     const res = await fetchWithAuth(url);
-    await trackQuota(1); // playlistItems.list = 1 unit
+    await trackRequest(res, 1); // playlistItems.list = 1 unit
     if (!res.ok) {
       await throwIfFatal(res, 'scanning your playlists');
       return { videoIds, complete: false };
