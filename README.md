@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/YouTube%20Data%20API-v3-FF0000.svg" alt="YouTube Data API v3">
 </p>
 
-A Chrome extension that turns a window full of YouTube tabs into a playlist. It walks through each tab, shows you the video, adds it to the playlist you picked and closes the tab. You keep the videos and lose the clutter.
+A Chrome extension that turns a window full of YouTube tabs into a playlist. It walks through each tab, shows you the video, adds it to the playlist you picked and closes the tab.
 
 <p align="center">
   <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos" width="800">
@@ -20,7 +20,7 @@ A Chrome extension that turns a window full of YouTube tabs into a playlist. It 
 
 You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
 
-Pick a destination playlist, hit Go, and the extension walks through each tab with a short countdown. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
+Pick a destination playlist, hit **Go**, and the extension walks through each tab with a short countdown. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
 
 ## How it works
 
@@ -189,6 +189,7 @@ When Google reports the quota used up, the run stops and the panel shows a count
 - **Access blocked:** The account isn't on the test user list. Add it under **Google Auth Platform > Audience > Test users**.
 - **Sign-in fails right after setup:** Check that the client ID in `.env` matches **Google Auth Platform > Clients**, that its Item ID matches the ID on `chrome://extensions`, and that you ran `./setup.sh` and reloaded the extension.
 - **Extension ID changed:** An unpacked extension's ID depends on its folder. If you move or re-clone the folder, update the Item ID on your OAuth client.
+- **A video failed to add:** The run pauses and leaves that tab open, with the error in the history row's tooltip. Add the video to a playlist or skip it to carry on. A dropped connection or an expired sign-in stops adds this way.
 - **Quota exceeded:** You've used the 10,000 daily units. The panel shows when they reset. Come back then or request more.
 - **Videos keep playing:** The extension re-pauses each video for 5 seconds, but YouTube can restart playback. A longer review time gives the page time to settle.
 - **No Watch Later in the list:** YouTube's API doesn't give apps access to it, so use a regular playlist.
