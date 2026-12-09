@@ -271,7 +271,8 @@ export async function buildPlaylistMap(onProgress, forceRefresh = false) {
     playlistCache: { playlists: newCache, timestamp: Date.now() },
   });
 
-  return { map, reused, fetched };
+  const titles = Object.fromEntries(playlists.map(pl => [pl.id, pl.title]));
+  return { map, reused, fetched, titles };
 }
 
 export async function clearPlaylistMapCache() {

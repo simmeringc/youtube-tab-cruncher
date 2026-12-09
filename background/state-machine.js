@@ -95,7 +95,10 @@ export async function handleMessage(message) {
         return { error: err.message };
       }
 
-      await chrome.storage.session.set({ playlistMap: mapResult.map });
+      await chrome.storage.session.set({
+        playlistMap: mapResult.map,
+        playlistTitles: mapResult.titles,
+      });
 
       const ytCount = tabs.filter(t => t.isYouTube).length;
 
@@ -149,84 +152,16 @@ export async function handleMessage(message) {
       }
       return { ok: true };
 
-    case 'ADD_TO_DEFAULT': {
-      if (state.status === 'paused') {
-        const tab = state.allTabs[state.currentIndex];
-        const tabId = tab?.tabId;
-        if (tab && tab.isYouTube) {
-          try {
-            const result = await addVideoToPlaylist(state.defaultPlaylistId, tab.videoId);
-            if (result.duplicate) {
-              state.results.push({
-                videoId: tab.videoId, title: tab.title,
-                playlistId: state.defaultPlaylistId,
-                status: 'skipped', reason: 'Already in this playlist',
-              });
-            } else {
-              state.results.push({
-                videoId: tab.videoId, title: tab.title,
-                playlistId: state.defaultPlaylistId, status: 'added',
-              });
-            }
-          } catch (err) {
-            if (err instanceof QuotaExceededError) {
-              state.quotaError = err.message;
-              state.status = 'complete';
-              state.currentTab = null;
-              await setState(state);
-              stopHeartbeat();
-              return { ok: true };
-            }
-            state.results.push({
-              videoId: tab.videoId, title: tab.title,
-              playlistId: state.defaultPlaylistId,
-              status: 'error', error: err.message,
-            });
-          }
-        }
-        advance(state);
-        await setState(state);
-        closeTab(tabId);
-        startHeartbeat();
-        scheduleProcessNext();
-      }
-      return { ok: true };
-    }
-
+    case 'ADD_TO_DEFAULT':
     case 'ADD_TO_PLAYLIST': {
       if (state.status === 'paused') {
         const tab = state.allTabs[state.currentIndex];
         const tabId = tab?.tabId;
+        const playlistId = message.type === 'ADD_TO_DEFAULT'
+          ? state.defaultPlaylistId
+          : message.playlistId;
         if (tab && tab.isYouTube) {
-          try {
-            const result = await addVideoToPlaylist(message.playlistId, tab.videoId);
-            if (result.duplicate) {
-              state.results.push({
-                videoId: tab.videoId, title: tab.title,
-                playlistId: message.playlistId,
-                status: 'skipped', reason: 'Already in this playlist',
-              });
-            } else {
-              state.results.push({
-                videoId: tab.videoId, title: tab.title,
-                playlistId: message.playlistId, status: 'added',
-              });
-            }
-          } catch (err) {
-            if (err instanceof QuotaExceededError) {
-              state.quotaError = err.message;
-              state.status = 'complete';
-              state.currentTab = null;
-              await setState(state);
-              stopHeartbeat();
-              return { ok: true };
-            }
-            state.results.push({
-              videoId: tab.videoId, title: tab.title,
-              playlistId: message.playlistId,
-              status: 'error', error: err.message,
-            });
-          }
+          if (await addAndRecord(state, tab, playlistId) === 'quota') return { ok: true };
         }
         advance(state);
         await setState(state);
@@ -373,8 +308,10 @@ export async function handleMessage(message) {
 
     case 'HISTORY_ADD': {
       const { videoId, playlistId } = message;
+      if (await isInPlaylist(videoId, playlistId)) return { ok: true, duplicate: true };
       try {
         const result = await addVideoToPlaylist(playlistId, videoId);
+        await rememberInPlaylist(videoId, playlistId);
         return { ok: true, duplicate: result.duplicate };
       } catch (err) {
         return { error: err.message };
@@ -470,11 +407,10 @@ async function processNext() {
       files: ['content/pause-video.js'],
     }).catch(() => {});
 
-    // Look up existing playlists (now stored as {id, title} objects)
+    // Look up which playlists already hold this video
     const { playlistMap } = await chrome.storage.session.get('playlistMap');
     const entries = (playlistMap && playlistMap[tabInfo.videoId]) || [];
     tabInfo.existingPlaylists = entries.map(e => e.title);
-    tabInfo.alreadyInDefault = entries.some(e => e.id === state.defaultPlaylistId);
     state.allTabs[state.currentIndex] = tabInfo;
 
     const delay = state.reviewDelayMs || DEFAULT_REVIEW_DELAY_MS;
@@ -494,56 +430,61 @@ async function doFinishReview(state) {
   const tabId = tab?.tabId;
 
   if (tab && tab.isYouTube) {
-    if (tab.alreadyInDefault) {
-      state.results.push({
-        videoId: tab.videoId,
-        title: tab.title,
-        playlistId: state.defaultPlaylistId,
-        status: 'skipped',
-        reason: 'Already in this playlist',
-      });
-    } else {
-      try {
-        const result = await addVideoToPlaylist(state.defaultPlaylistId, tab.videoId);
-        if (result.duplicate) {
-          state.results.push({
-            videoId: tab.videoId, title: tab.title,
-            playlistId: state.defaultPlaylistId,
-            status: 'skipped', reason: 'Already in this playlist',
-          });
-        } else {
-          state.results.push({
-            videoId: tab.videoId, title: tab.title,
-            playlistId: state.defaultPlaylistId, status: 'added',
-          });
-        }
-      } catch (err) {
-        if (err instanceof QuotaExceededError) {
-          state.results.push({
-            videoId: tab.videoId, title: tab.title,
-            playlistId: state.defaultPlaylistId,
-            status: 'error', error: 'Quota exceeded',
-          });
-          state.quotaError = err.message;
-          state.status = 'complete';
-          state.currentTab = null;
-          await setState(state);
-          stopHeartbeat();
-          return;
-        }
-        state.results.push({
-          videoId: tab.videoId, title: tab.title,
-          playlistId: state.defaultPlaylistId,
-          status: 'error', error: err.message,
-        });
-      }
-    }
+    if (await addAndRecord(state, tab, state.defaultPlaylistId) === 'quota') return;
   }
 
   advance(state);
   await setState(state);
   closeTab(tabId);
   scheduleProcessNext();
+}
+
+// Adds the tab's video to a playlist and records the result. Skips the API
+// call when the playlist map says the playlist already holds the video, which
+// also covers the same video open in two tabs. Returns 'quota' after ending
+// the run on a quota error.
+async function addAndRecord(state, tab, playlistId) {
+  const base = { videoId: tab.videoId, title: tab.title, playlistId };
+  if (await isInPlaylist(tab.videoId, playlistId)) {
+    state.results.push({ ...base, status: 'skipped', reason: 'Already in this playlist' });
+    return;
+  }
+  try {
+    const result = await addVideoToPlaylist(playlistId, tab.videoId);
+    if (result.duplicate) {
+      state.results.push({ ...base, status: 'skipped', reason: 'Already in this playlist' });
+    } else {
+      state.results.push({ ...base, status: 'added' });
+    }
+    await rememberInPlaylist(tab.videoId, playlistId);
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
+      state.results.push({ ...base, status: 'error', error: 'Quota exceeded' });
+      state.quotaError = err.message;
+      state.status = 'complete';
+      state.currentTab = null;
+      await setState(state);
+      stopHeartbeat();
+      return 'quota';
+    }
+    state.results.push({ ...base, status: 'error', error: err.message });
+  }
+}
+
+// The session playlist map lists, for each video ID, the playlists that hold it.
+async function isInPlaylist(videoId, playlistId) {
+  const { playlistMap } = await chrome.storage.session.get('playlistMap');
+  return !!playlistMap?.[videoId]?.some(e => e.id === playlistId);
+}
+
+async function rememberInPlaylist(videoId, playlistId) {
+  const { playlistMap = {}, playlistTitles = {} } =
+    await chrome.storage.session.get(['playlistMap', 'playlistTitles']);
+  const entries = playlistMap[videoId] || [];
+  if (entries.some(e => e.id === playlistId)) return;
+  entries.push({ id: playlistId, title: playlistTitles[playlistId] || playlistId });
+  playlistMap[videoId] = entries;
+  await chrome.storage.session.set({ playlistMap });
 }
 
 async function finishReview() {
