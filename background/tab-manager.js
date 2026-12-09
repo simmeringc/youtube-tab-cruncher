@@ -1,6 +1,13 @@
 export function extractVideoId(url) {
   try {
     const u = new URL(url);
+
+    // Short links: https://youtu.be/<id>
+    if (u.hostname === 'youtu.be') {
+      const short = u.pathname.match(/^\/([a-zA-Z0-9_-]{11})(?:\/|$)/);
+      return short ? short[1] : null;
+    }
+
     if (!['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(u.hostname)) return null;
 
     if (u.pathname === '/watch' && u.searchParams.has('v')) {
