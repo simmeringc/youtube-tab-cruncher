@@ -16,7 +16,7 @@ A Chrome extension that turns a window full of YouTube tabs into a playlist. It 
   <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos" width="800">
 </p>
 
-## The problem
+## Overview
 
 You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
 
@@ -58,7 +58,7 @@ A tab counts as a video when it is a `youtube.com/watch`, `/shorts/` or `/live/`
 
 The extension isn't on the Chrome Web Store. You load it from a folder on your computer and it talks to Google with an OAuth client you create in your own Cloud project.
 
-## Setup
+## Getting started
 
 The OAuth client needs the extension's ID, and Chrome only assigns that ID when you load the extension. This order works:
 
@@ -116,7 +116,7 @@ echo "OAUTH_CLIENT_ID=123456789-abc123.apps.googleusercontent.com" > .env
 
 While the app is in Testing, Google expires your consent 7 days after you grant it. When that happens, requests fail with a sign-in error or Chrome asks for access again. Click **Sign in with Google** and approve to get another 7 days.
 
-## Using it
+## Usage
 
 ### Setup screen
 
@@ -198,28 +198,28 @@ When Google reports the quota used up, the run stops and the panel shows a count
 ## Project structure
 
 ```
-manifest.template.json     # MV3 manifest with a client ID placeholder
-setup.sh                   # Creates .env if needed and writes manifest.json
-.env.example               # Example OAuth client ID
+manifest.template.json # MV3 manifest with a client ID placeholder
+setup.sh # Creates .env if needed and writes manifest.json
+.env.example # Example OAuth client ID
 background/
-  service-worker.js        # Message router and Chrome event listeners
-  state-machine.js         # Run state machine: tab iteration, adds, skips, removes
-  youtube-api.js           # YouTube Data API calls, playlist cache, quota count
-  tab-manager.js           # Tab queries and video ID parsing
+  service-worker.js # Message router and Chrome event listeners
+  state-machine.js # Run state machine: tab iteration, adds, skips, removes
+  youtube-api.js # YouTube Data API calls, playlist cache, quota count
+  tab-manager.js # Tab queries and video ID parsing
 content/
-  pause-video.js           # Injected into YouTube tabs to pause playback
+  pause-video.js # Injected into YouTube tabs to pause playback
 panel/
-  panel.html               # Side panel markup
-  panel.css                # Styles
-  panel.js                 # Rendering and button handlers
+  panel.html # Side panel markup
+  panel.css # Styles
+  panel.js # Rendering and button handlers
 assets/
-  icon.svg                 # Vector source for the icons
-  icon16.png               # Extension icons (16, 32, 48 and 128 px)
+  icon.svg # Vector source for the icons
+  icon16.png # Extension icons (16, 32, 48 and 128 px)
   icon32.png
   icon48.png
   icon128.png
-  logo.png                 # README logo
-  screenshot.png           # README screenshot
+  logo.png # README logo
+  screenshot.png # README screenshot
 ```
 
 `manifest.json` and `.env` are generated or personal and ignored by git.
