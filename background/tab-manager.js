@@ -10,8 +10,9 @@ export function extractVideoId(url) {
 
     if (!['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(u.hostname)) return null;
 
-    if (u.pathname === '/watch' && u.searchParams.has('v')) {
-      return u.searchParams.get('v');
+    if (u.pathname === '/watch') {
+      const v = u.searchParams.get('v');
+      return v && /^[a-zA-Z0-9_-]{11}$/.test(v) ? v : null;
     }
     const match = u.pathname.match(/^\/(shorts|live)\/([a-zA-Z0-9_-]{11})/);
     if (match) return match[2];

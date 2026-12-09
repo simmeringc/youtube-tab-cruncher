@@ -330,10 +330,14 @@ function truncateUrl(url) {
   } catch { return url; }
 }
 
+// Safe in text and in quoted attribute values
 function esc(str) {
-  const d = document.createElement('div');
-  d.textContent = str;
-  return d.innerHTML;
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function cleanTitle(title) {
@@ -354,10 +358,10 @@ function buildItemRow(r, index, context) {
   const row = document.createElement('div');
   row.className = 'item-row';
 
-  const url = r.videoId ? `https://www.youtube.com/watch?v=${r.videoId}` : '';
+  const url = r.videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}` : '';
 
   const thumbHtml = r.videoId
-    ? `<a href="${url}" target="_blank" rel="noopener"><img class="item-thumb" src="https://img.youtube.com/vi/${r.videoId}/default.jpg" alt=""></a>`
+    ? `<a href="${url}" target="_blank" rel="noopener"><img class="item-thumb" src="https://img.youtube.com/vi/${encodeURIComponent(r.videoId)}/default.jpg" alt=""></a>`
     : '';
 
   const title = cleanTitle(r.title);
@@ -366,7 +370,7 @@ function buildItemRow(r, index, context) {
     : `<span class="item-title" title="${esc(title)}">${esc(title)}</span>`;
 
   const btnHtml = r.videoId
-    ? `<button class="btn-icon" data-video-id="${r.videoId}" data-index="${index}" data-context="${context}" title="Add to selected playlist">+</button>`
+    ? `<button class="btn-icon" data-video-id="${esc(r.videoId)}" data-index="${index}" data-context="${context}" title="Add to selected playlist">+</button>`
     : '';
 
   const why = r.reason || r.error;
