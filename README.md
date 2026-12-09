@@ -227,7 +227,3 @@ assets/
 The service worker runs a state machine (`idle > loading > preview > starting > reviewing > paused or stopped > complete`). State lives in `chrome.storage.session`, so a run survives the worker going to sleep, and updates reach the panel over a `chrome.runtime.connect` port. A repeating alarm keeps the run moving if the worker restarts mid-countdown.
 
 Playlists are cached one by one in `chrome.storage.local`. A scan compares each playlist's item count with the cache and re-reads only the ones that changed. A playlist is cached only after all its pages load, and quota errors or expired sign-ins stop the scan with a message instead of leaving partial data behind.
-
-## License
-
-[MIT](LICENSE) © 2026 Conner Simmering
