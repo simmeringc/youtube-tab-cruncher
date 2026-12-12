@@ -26,15 +26,30 @@ Pick a destination playlist, hit **Go**, and the extension walks through each ta
 
 ## Contents
 
-1. [How it works](#how-it-works)
-2. [Features](#features)
-3. [Requirements](#requirements)
-4. [Getting started](#getting-started)
-5. [Usage](#usage)
-6. [API quota](#api-quota)
-7. [Privacy](#privacy)
-8. [Troubleshooting](#troubleshooting)
-9. [Project structure](#project-structure)
+1. [Features](#features)
+2. [How it works](#how-it-works)
+3. [Architecture](#architecture)
+4. [Requirements](#requirements)
+5. [Getting started](#getting-started)
+6. [Usage](#usage)
+7. [API quota](#api-quota)
+8. [Privacy](#privacy)
+9. [Troubleshooting](#troubleshooting)
+10. [Project structure](#project-structure)
+
+## Features
+
+- **Side panel:** The controls stay open while the tabs change.
+- **Review countdown:** From 1 to 15 seconds, adjustable while a run is going.
+- **Already-saved check:** A banner shows which of your playlists hold the current video, and videos a playlist already has are skipped, even when the same video is open in two tabs.
+- **Autoplay stopped:** Each video is paused as its tab comes forward.
+- **Preview:** Counts of YouTube and other tabs before anything is added or closed.
+- **Playlist cache:** Scans reuse unchanged playlists and refresh playlists touched by an add or removal.
+- **Quota bar:** Remaining API units and an estimate of adds left, with a clean stop and a countdown to the reset when the daily quota runs out.
+- **Shortcuts** let you pause, continue, skip or focus the playlist picker from the panel.
+- **Remove everywhere:** Check the playlists found by the scan before removing every copy of a video.
+- **Re-add:** Add any processed video to another playlist from the history or results list.
+- **Memory:** Your last default playlist and review time are remembered.
 
 ## How it works
 
@@ -50,45 +65,32 @@ Pick a destination playlist, hit **Go**, and the extension walks through each ta
 
 A tab counts as a video when it is a `youtube.com/watch`, `/shorts/` or `/live/` page, or a `youtu.be` short link. When the review reaches any other tab, such as the YouTube home page or another site, it stops and leaves that tab open. Deal with it, then click **Resume** to jump to the next video or **Finish & show results** to end the run.
 
+## Architecture
+
+The [service worker](background/service-worker.js) runs a [state machine](background/state-machine.js)
+that handles one tab at a time. It saves progress in `chrome.storage.session` so the
+side panel can reconnect after the worker goes to sleep. A repeating alarm picks up
+an interrupted countdown.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> Setup
-    Setup --> Scanning
-    Scanning --> Preview
-    Scanning --> Setup: Scan failed
-    Preview --> Setup: Cancel
-    Preview --> Next: Go
-    Next --> Reviewing: Video
-    Next --> Stopped: Other tab
-    Stopped --> Next: Resume
+    [*] --> Preview: Scan succeeds
+    Preview --> NextTab: Go
+    NextTab --> Reviewing: Video
+    NextTab --> Stopped: Other tab
+    Stopped --> NextTab: Resume
     Stopped --> Results: Finish
-    Reviewing --> Next: Added or skipped
-    Reviewing --> Paused: Pause, choose playlist, remove or add failed
-    Paused --> Confirm: Remove from all playlists
-    Confirm --> Paused: Cancel or removal failed
-    Confirm --> Next: Removal finished
-    Paused --> Next: Added or skipped
-    Paused --> Setup: Cancel run
-    Next --> Results: No tabs left
-    Reviewing --> Results: Quota reached
-    Paused --> Results: Quota reached
-    Confirm --> Results: Quota reached
-    Results --> Setup: Start Over
+    Reviewing --> NextTab: Added or skipped
+    Reviewing --> Paused: User pauses or add fails
+    Paused --> NextTab: Added, removed or skipped
+    NextTab --> Results: No tabs left
+    Results --> [*]
 ```
 
-## Features
-
-- **Side panel:** The controls stay open while the tabs change.
-- **Review countdown:** From 1 to 15 seconds, adjustable while a run is going.
-- **Already-saved check:** A banner shows which of your playlists hold the current video, and videos a playlist already has are skipped, even when the same video is open in two tabs.
-- **Autoplay stopped:** Each video is paused as its tab comes forward.
-- **Preview:** Counts of YouTube and other tabs before anything is added or closed.
-- **Playlist cache:** Scans reuse unchanged playlists and refresh playlists touched by an add or removal.
-- **Quota bar:** Remaining API units and an estimate of adds left, with a clean stop and a countdown to the reset when the daily quota runs out.
-- **Shortcuts** let you pause, continue, skip or focus the playlist picker from the panel.
-- **Remove everywhere:** Check the playlists found by the scan before removing every copy of a video.
-- **Re-add:** Add any processed video to another playlist from the history or results list.
-- **Memory:** Your last default playlist and review time are remembered.
+Removing a video from multiple playlists pauses the countdown for confirmation.
+After each successful removal, the worker saves which playlists remain. If a request
+fails, the tab stays open so you can retry just the remaining playlists. If the
+[API quota](#api-quota) runs out during review, the run ends and shows the results.
 
 ## Requirements
 
@@ -271,7 +273,5 @@ assets/
 ```
 
 `manifest.json` and `.env` are generated or personal and ignored by git.
-
-The service worker manages the [review flow](#how-it-works). State lives in `chrome.storage.session`, so a run survives the worker going to sleep, and updates reach the panel over a `chrome.runtime.connect` port. A repeating alarm keeps the run moving if the worker restarts mid-countdown.
 
 Playlists are cached one by one in `chrome.storage.local`. A scan checks item counts and reloads changed or uncached playlists. Adds and removals invalidate the affected cache entries. A playlist is cached only after all its pages load, and quota errors or expired sign-ins stop the scan with a message instead of leaving partial data behind.
