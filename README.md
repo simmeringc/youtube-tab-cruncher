@@ -10,6 +10,7 @@
 <h1 align="center">Turn Open YouTube Tabs into a Playlist in Chrome</h1>
 
 <p align="center">
+  <a href="https://github.com/simmeringc/youtube-tab-cruncher/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/youtube-tab-cruncher/actions/workflows/ci.yml/badge.svg?branch=main" alt="Offline tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Chrome-114%2B-4285F4.svg" alt="Chrome 114+">
   <img src="https://img.shields.io/badge/YouTube%20Data%20API-v3-FF0000.svg" alt="YouTube Data API v3">
@@ -41,11 +42,37 @@ Pick a destination playlist, hit **Go**, and the extension walks through each ta
 4. **Act:** When the countdown ends, the video is added to your default playlist and the tab closes. If the playlist already has the video, it is skipped instead of added twice. You can step in at any point:
    - **Continue:** adds the video now without waiting.
    - **Skip:** closes the tab without adding the video.
-   - **Remove from all playlists & skip:** removes the video from every playlist that holds it, then closes the tab.
+   - **Remove from all playlists** pauses the countdown and shows the video and playlists for confirmation.
    - **Pause:** stops the countdown so you can add the video to the default playlist or a different one, skip it, remove it or cancel the run.
-5. **Done:** A results screen lists every video and what happened to it. Each links back to YouTube, and you can add any of them to another playlist with one click.
+5. **Done:** Results show the number of tabs added, skipped, removed and failed, including zero counts. Each links back to YouTube, and you can add any of them to another playlist with one click.
 
 A tab counts as a video when it is a `youtube.com/watch`, `/shorts/` or `/live/` page, or a `youtu.be` short link. When the review reaches any other tab, such as the YouTube home page or another site, it stops and leaves that tab open. Deal with it, then click **Resume** to jump to the next video or **Finish & show results** to end the run.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Setup
+    Setup --> Scanning
+    Scanning --> Preview
+    Scanning --> Setup: Scan failed
+    Preview --> Setup: Cancel
+    Preview --> Next: Go
+    Next --> Reviewing: Video
+    Next --> Stopped: Other tab
+    Stopped --> Next: Resume
+    Stopped --> Results: Finish
+    Reviewing --> Next: Added or skipped
+    Reviewing --> Paused: Pause, choose playlist, remove or add failed
+    Paused --> Confirm: Remove from all playlists
+    Confirm --> Paused: Cancel or removal failed
+    Confirm --> Next: Removal finished
+    Paused --> Next: Added or skipped
+    Paused --> Setup: Cancel run
+    Next --> Results: No tabs left
+    Reviewing --> Results: Quota reached
+    Paused --> Results: Quota reached
+    Confirm --> Results: Quota reached
+    Results --> Setup: Start Over
+```
 
 ## Features
 
@@ -54,10 +81,10 @@ A tab counts as a video when it is a `youtube.com/watch`, `/shorts/` or `/live/`
 - **Already-saved check:** A banner shows which of your playlists hold the current video, and videos a playlist already has are skipped, even when the same video is open in two tabs.
 - **Autoplay stopped:** Each video is paused as its tab comes forward.
 - **Preview:** Counts of YouTube and other tabs before anything is added or closed.
-- **Playlist cache:** Only playlists whose item count changed are re-read.
+- **Playlist cache:** Scans reuse unchanged playlists and refresh playlists touched by an add or removal.
 - **Quota bar:** Remaining API units and an estimate of adds left, with a clean stop and a countdown to the reset when the daily quota runs out.
-- **Shortcut:** `Alt+P` pauses, changeable at `chrome://extensions/shortcuts`.
-- **Remove everywhere:** Take a video out of all your playlists in one click.
+- **Shortcuts** let you pause, continue, skip or focus the playlist picker from the panel.
+- **Remove everywhere:** Check the playlists found by the scan before removing every copy of a video.
 - **Re-add:** Add any processed video to another playlist from the history or results list.
 - **Memory:** Your last default playlist and review time are remembered.
 
@@ -142,19 +169,23 @@ When some playlists came from the cache, the preview says how many and offers **
 
 ### During a run
 
+With focus in the side panel, press `P` to pause, `C` to add to the default playlist now, `S` to skip or `L` to pause and focus the playlist picker. Single-letter shortcuts stay off in fields, menus and dialogs. Use the arrow keys to pick a playlist, then Tab to **Add to this playlist** and press Enter. The existing Chrome shortcut `Alt+P` also pauses and can be changed at `chrome://extensions/shortcuts`.
+
 | Control | When | What it does |
 |---|---|---|
 | `-` / `+` | Reviewing | Changes the review time and restarts the countdown for this video. |
 | Pause or `Alt+P` | Reviewing | Stops the countdown. |
 | Continue | Reviewing | Adds the video to the default playlist now and closes the tab. |
 | Skip | Reviewing or paused | Closes the tab without adding the video. |
-| Remove from all playlists & skip | Reviewing or paused | Removes the video from every playlist that holds it, then closes the tab. |
+| Remove from all playlists | Reviewing or paused | Pauses first. Check the title, video ID and playlist names. **Remove and close tab** confirms. **Keep paused** or Esc leaves the tab open. |
 | Add to default playlist | Paused | Adds the video to the default playlist and closes the tab. |
 | Add to this playlist | Paused | Adds the video to the playlist picked in the drop-down and closes the tab. |
 | Cancel run & start over | Paused | Discards the run after a confirmation. Videos already added stay added. |
 | Resume | Stopped | Jumps to the next YouTube video and leaves the other tabs open. |
 | Finish & show results | Stopped | Ends the run and shows the results. |
 | `+` next to a processed video | History and results | Adds that video to the playlist picked in **Re-add to**, or shows `dup` if it's already there. |
+
+If an add or removal fails, the tab stays open. Try the action again or skip. A removal retry checks only the remaining playlists. A successful retry replaces the failed row, so each tab counts once. An already absent video counts as skipped. If quota runs out, the run ends with a failed row. Scan again after the reset.
 
 If Chrome discarded a tab to save memory, the extension reloads it and waits up to 10 seconds. A tab that doesn't load in time is logged as an error and the run moves on.
 
@@ -167,7 +198,7 @@ The extension uses the YouTube Data API v3. Google gives each project 10,000 uni
 | List your playlists | 1 per page of 50 | Opening the panel and every scan |
 | List a playlist's videos | 1 per page of 50 | Scanning a playlist that isn't cached or has changed |
 | Add a video to a playlist | 50 | Every add |
-| Remove a video from a playlist | 51 per playlist | Looking up the playlist item (1), then deleting it (50) |
+| Remove a video from a playlist | 1 per lookup page, 50 per copy | Finding matching items, then deleting each copy |
 
 That works out to about 200 adds a day. Google charges at least 1 unit for a request that fails, so a failed request counts as 1 unit.
 
@@ -204,11 +235,15 @@ When Google reports the quota used up, the run stops and the panel shows a count
 - **Quota exceeded:** You've used the 10,000 daily units. The panel shows when they reset. Come back then or request more.
 - **Videos keep playing:** The extension re-pauses each video for 5 seconds, but YouTube can restart playback. A longer review time gives the page time to settle.
 - **No Watch Later in the list:** YouTube's API doesn't give apps access to it, so use a regular playlist.
-- **Playlist looks out of date:** The cache re-reads a playlist only when its item count changes. If videos were added and removed in equal numbers, click **Force full refresh** on the preview or **Clear cache** on the setup screen.
+- **Playlist looks out of date:** Changes outside the extension can leave a cached playlist out of date. If videos were added and removed in equal numbers, click **Force full refresh** on the preview or **Clear cache** on the setup screen.
 
 ## Project structure
 
+Run `node --test tests/*.test.mjs` with Node.js 24. The tests use fake Chrome storage, tabs, timers and API responses. They need no browser, credentials or package install. GitHub Actions runs the same tests and checks panel syntax.
+
 ```
+.github/workflows/ci.yml # Offline checks on pushes and pull requests
+tests/review.test.mjs # Review and playlist regression tests
 manifest.template.json # MV3 manifest with a client ID placeholder
 setup.sh # Creates .env if needed and writes manifest.json
 .env.example # Example OAuth client ID
@@ -235,6 +270,6 @@ assets/
 
 `manifest.json` and `.env` are generated or personal and ignored by git.
 
-The service worker runs a state machine (`idle > loading > preview > starting > reviewing > paused or stopped > complete`). State lives in `chrome.storage.session`, so a run survives the worker going to sleep, and updates reach the panel over a `chrome.runtime.connect` port. A repeating alarm keeps the run moving if the worker restarts mid-countdown.
+The service worker manages the [review flow](#how-it-works). State lives in `chrome.storage.session`, so a run survives the worker going to sleep, and updates reach the panel over a `chrome.runtime.connect` port. A repeating alarm keeps the run moving if the worker restarts mid-countdown.
 
-Playlists are cached one by one in `chrome.storage.local`. A scan compares each playlist's item count with the cache and re-reads only the ones that changed. A playlist is cached only after all its pages load, and quota errors or expired sign-ins stop the scan with a message instead of leaving partial data behind.
+Playlists are cached one by one in `chrome.storage.local`. A scan checks item counts and reloads changed or uncached playlists. Adds and removals invalidate the affected cache entries. A playlist is cached only after all its pages load, and quota errors or expired sign-ins stop the scan with a message instead of leaving partial data behind.
