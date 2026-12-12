@@ -19,7 +19,9 @@
 Pick a destination playlist, hit **Go**, and the extension walks through each tab with a short countdown. It shows you the video, adds it to the playlist you picked and closes the tab. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos" width="800">
+  <a href="https://raw.githubusercontent.com/simmeringc/youtube-tab-cruncher/main/assets/screenshot.png">
+    <img src="assets/screenshot.png" alt="The side panel reviewing a video with a countdown, an already-in-playlist banner and a history of processed videos">
+  </a>
 </p>
 
 ## Contents
