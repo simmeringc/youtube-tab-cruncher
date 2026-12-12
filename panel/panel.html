@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="panel.css">
@@ -87,7 +87,7 @@
       <span id="existing-list"></span>
     </div>
 
-    <!-- Controls area (fixed min-height to prevent bouncing) -->
+    <!-- Controls area -->
     <div class="controls-area">
 
       <!-- Loading spinner -->
@@ -115,24 +115,25 @@
           <div id="countdown" class="status-text status-text--active">Adding in 3s...</div>
           <button class="stepper-btn stepper-btn--sm" id="live-countdown-up">+</button>
         </div>
-        <button id="pause-btn" class="btn btn-danger btn-block">Pause</button>
-        <button id="continue-btn" class="btn btn-primary btn-block">Continue</button>
-        <button id="skip-reviewing-btn" class="btn btn-secondary btn-block">Skip</button>
-        <button id="remove-reviewing-btn" class="btn btn-outline-danger btn-block">Remove from all playlists &amp; skip</button>
+        <button id="pause-btn" class="btn btn-secondary btn-block" aria-keyshortcuts="p">Pause (P)</button>
+        <button id="continue-btn" class="btn btn-primary btn-block">Continue (C)</button>
+        <button id="skip-reviewing-btn" class="btn btn-secondary btn-block">Skip (S)</button>
+        <button id="remove-reviewing-btn" class="btn btn-outline-danger btn-block">Remove from all playlists…</button>
       </div>
 
       <!-- Paused -->
       <div id="controls-paused" class="hidden">
         <div class="status-text status-text--warning">Paused</div>
+        <div class="banner banner--quota hidden" id="review-error" role="alert"></div>
         <div class="actions">
-          <button id="add-default-btn" class="btn btn-primary btn-block">Add to default playlist</button>
-          <button id="skip-btn" class="btn btn-secondary btn-block">Skip</button>
-          <button id="remove-paused-btn" class="btn btn-outline-danger btn-block">Remove from all playlists &amp; skip</button>
+          <button id="add-default-btn" class="btn btn-primary btn-block">Add to default playlist (C)</button>
+          <button id="skip-btn" class="btn btn-secondary btn-block">Skip (S)</button>
+          <button id="remove-paused-btn" class="btn btn-outline-danger btn-block">Remove from all playlists…</button>
         </div>
         <hr class="divider">
-        <label for="override-playlist">Add to a different playlist</label>
+        <label for="override-playlist">Choose a playlist (L)</label>
         <select id="override-playlist"></select>
-        <button id="override-btn" class="btn btn-accent btn-block">Add to this playlist</button>
+        <button id="override-btn" class="btn btn-secondary btn-block">Add to this playlist</button>
         <hr class="divider">
         <button id="cancel-run-btn" class="btn btn-outline-danger btn-block">Cancel run &amp; start over</button>
       </div>
@@ -149,6 +150,8 @@
 
     </div>
 
+    <p id="playlist-hint" class="hint hidden">Press <kbd>L</kbd> to pause and choose a playlist.</p>
+
     <!-- History -->
     <div id="history-section" class="section-divider hidden">
       <div class="section-label">Processed <span id="history-count">0</span></div>
@@ -164,7 +167,7 @@
   <div id="complete-screen" class="screen hidden">
     <h2>Done</h2>
     <div id="quota-error" class="banner banner--quota hidden"></div>
-    <div id="results-summary" class="summary"></div>
+    <div id="results-summary" class="summary" role="status"></div>
     <div id="results-list" class="item-list"></div>
     <div class="reassign-row">
       <span class="reassign-label">Re-add to:</span>
@@ -182,7 +185,16 @@
   </div>
 
   <!-- Toast container -->
-  <div id="toast-container"></div>
+  <div id="toast-container" role="status"></div>
+
+  <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-detail">
+    <h2 id="remove-heading">Remove from all playlists?</h2>
+    <p id="remove-detail"></p>
+    <form method="dialog" class="actions">
+      <button class="btn btn-secondary" value="cancel" autofocus>Keep paused</button>
+      <button class="btn btn-danger" value="remove">Remove and close tab</button>
+    </form>
+  </dialog>
 
   <script src="panel.js"></script>
 </body>

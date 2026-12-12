@@ -135,6 +135,7 @@ export async function addVideoToPlaylist(playlistId, videoId) {
     },
   };
 
+  await invalidatePlaylist(playlistId);
   const res = await fetchWithAuth(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -157,38 +158,51 @@ export async function addVideoToPlaylist(playlistId, videoId) {
   return { success: true, duplicate: false };
 }
 
-export async function removeVideoFromPlaylists(videoId, playlistIds) {
-  const removed = [];
-  for (const plId of playlistIds) {
-    // Find the playlistItem ID for this video in this playlist
-    const listUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=${plId}&videoId=${videoId}&maxResults=1`;
-    const listRes = await fetchWithAuth(listUrl);
-    await trackRequest(listRes, 1); // playlistItems.list = 1 unit
-    if (!listRes.ok) {
-      await throwIfFatal(listRes, 'removing a video');
-      continue;
-    }
-    const listData = await listRes.json();
-    const itemId = listData.items?.[0]?.id;
-    if (!itemId) continue;
+// Invalidate before writes, including writes whose response might be lost.
+async function invalidatePlaylist(id) {
+  const { playlistCache } = await chrome.storage.local.get('playlistCache');
+  if (!playlistCache?.playlists?.[id]) return;
+  delete playlistCache.playlists[id];
+  await chrome.storage.local.set({ playlistCache });
+}
 
-    const delUrl = `https://www.googleapis.com/youtube/v3/playlistItems?id=${itemId}`;
-    const delRes = await fetchWithAuth(delUrl, { method: 'DELETE' });
-    await trackRequest(delRes, 50); // playlistItems.delete = 50 units
-    if (delRes.ok) {
-      removed.push(plId);
-    } else {
-      await throwIfFatal(delRes, 'removing a video');
+export async function removeVideoFromPlaylist(videoId, playlistId) {
+  await invalidatePlaylist(playlistId);
+  const endpoint = 'https://www.googleapis.com/youtube/v3/playlistItems';
+  const params = new URLSearchParams({ part: 'id', playlistId, videoId, maxResults: 50 });
+  const ids = new Set();
+  // Collect every copy before deleting so pagination doesn't shift.
+  let page;
+  do {
+    const res = await fetchWithAuth(endpoint + '?' + params);
+    await trackRequest(res, 1);
+    if (!res.ok) {
+      const body = await throwIfFatal(res, 'looking up a video');
+      throw new Error(body.error?.message || 'Playlist lookup failed');
+    }
+    page = await res.json();
+    if (!Array.isArray(page.items)) throw new Error('Incomplete playlist response');
+    for (const item of page.items) {
+      if (!item.id) throw new Error('Missing playlist item ID');
+      ids.add(item.id);
+    }
+    if (page.nextPageToken) params.set('pageToken', page.nextPageToken);
+  } while (page.nextPageToken);
+
+  for (const id of ids) {
+    const res = await fetchWithAuth(endpoint + '?id=' + encodeURIComponent(id), { method: 'DELETE' });
+    await trackRequest(res, 50);
+    if (!res.ok) {
+      const body = await throwIfFatal(res, 'removing a video');
+      throw new Error(body.error?.message || 'Playlist removal failed');
     }
   }
-  return removed;
+  return ids.size;
 }
 
 // No TTL: the cache lives until it is cleared or a full refresh is forced.
 
-// Returns { videoIds, complete }. complete is false when a page failed for a
-// reason other than quota or sign-in (those throw), so the caller can skip
-// caching a partial list.
+// Never let a partial scan drive duplicate checks or removal confirmation.
 async function fetchPlaylistItems(playlistId) {
   const videoIds = [];
   let pageToken = '';
@@ -198,7 +212,7 @@ async function fetchPlaylistItems(playlistId) {
     await trackRequest(res, 1); // playlistItems.list = 1 unit
     if (!res.ok) {
       await throwIfFatal(res, 'scanning your playlists');
-      return { videoIds, complete: false };
+      throw new Error('Could not scan every playlist. Try scanning again.');
     }
     const data = await res.json();
     for (const item of data.items || []) {
@@ -207,7 +221,7 @@ async function fetchPlaylistItems(playlistId) {
     }
     pageToken = data.nextPageToken || '';
   } while (pageToken);
-  return { videoIds, complete: true };
+  return videoIds;
 }
 
 export async function buildPlaylistMap(onProgress, forceRefresh = false) {
@@ -229,7 +243,7 @@ export async function buildPlaylistMap(onProgress, forceRefresh = false) {
     const prev = cached[pl.id];
 
     // Reuse cache if item count matches and we're not forcing full refresh
-    const canReuse = !fullRefresh && prev && prev.itemCount === pl.itemCount;
+    const canReuse = !fullRefresh && pl.itemCount >= 0 && prev && prev.itemCount === pl.itemCount;
 
     if (canReuse) {
       reused++;
@@ -247,18 +261,8 @@ export async function buildPlaylistMap(onProgress, forceRefresh = false) {
       fetched++;
       if (onProgress) onProgress(i + 1, playlists.length, false, false);
 
-      const { videoIds, complete } = await fetchPlaylistItems(pl.id);
-
-      // Only cache complete lists. A partial list cached next to the full
-      // item count would look up to date and be reused on every later run.
-      if (complete) {
-        newCache[pl.id] = {
-          id: pl.id,
-          title: pl.title,
-          itemCount: pl.itemCount,
-          videoIds,
-        };
-      }
+      const videoIds = await fetchPlaylistItems(pl.id);
+      newCache[pl.id] = { ...pl, videoIds };
 
       for (const vid of videoIds) {
         if (!map[vid]) map[vid] = [];

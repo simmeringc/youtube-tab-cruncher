@@ -1,4 +1,4 @@
-import { addVideoToPlaylist, removeVideoFromPlaylists, buildPlaylistMap, QuotaExceededError } from './youtube-api.js';
+import { addVideoToPlaylist, removeVideoFromPlaylist, buildPlaylistMap, QuotaExceededError } from './youtube-api.js';
 import { queryAllTabs, extractVideoId } from './tab-manager.js';
 
 const HEARTBEAT_ALARM = 'yt-pl-heartbeat';
@@ -61,27 +61,40 @@ function broadcastState(state) {
   }
 }
 
-function closeTab(tabId) {
-  if (tabId) chrome.tabs.remove(tabId).catch(() => {});
+async function sameVideo(tab) {
+  try {
+    const live = await chrome.tabs.get(tab.tabId);
+    return extractVideoId(live.pendingUrl || live.url) === tab.videoId;
+  } catch {
+    return false;
+  }
 }
 
-// GET_STATE and START skip the queue: GET_STATE only reads, and START can
-// spend a long time on the network without blocking the other controls.
+async function finishTab(state, tab) {
+  advance(state);
+  await setState(state);
+  if (await sameVideo(tab)) await chrome.tabs.remove(tab.tabId).catch(() => {});
+  scheduleProcessNext();
+}
+
 export function handleMessage(message) {
-  if (message.type === 'GET_STATE' || message.type === 'START') {
-    return handleMessageNow(message);
-  }
+  if (message.type === 'GET_STATE') return getState();
   return serialize(() => handleMessageNow(message));
 }
 
 async function handleMessageNow(message) {
   const state = await getState();
 
+  if (message.reviewId && message.reviewId !== state.currentTab?.reviewId) {
+    return { error: 'The review changed. Check the current video.' };
+  }
+
   switch (message.type) {
     case 'GET_STATE':
       return state;
 
     case 'START': {
+      if (!['idle', 'preview'].includes(state.status)) return { error: 'Scan already active' };
       const loadingState = {
         ...defaultState(),
         status: 'loading',
@@ -162,19 +175,25 @@ async function handleMessageNow(message) {
 
     case 'PAUSE':
       if (state.status === 'reviewing') {
-        clearTimeout(reviewTimer);
-        reviewTimer = null;
-        state.status = 'paused';
-        state.reviewUntil = null;
-        await setState(state);
+        await pauseReview(state);
       }
       return { ok: true };
+
+    case 'PREPARE_REMOVE': {
+      const tab = state.currentTab;
+      if (!message.reviewId || !['reviewing', 'paused'].includes(state.status)) {
+        return { error: 'Review ended' };
+      }
+      await pauseReview(state);
+      const { playlistMap } = await chrome.storage.session.get('playlistMap');
+      return { tab, entries: playlistMap?.[tab.videoId] || [] };
+    }
 
     case 'ADD_TO_DEFAULT':
     case 'ADD_TO_PLAYLIST': {
       if (state.status === 'paused') {
         const tab = state.allTabs[state.currentIndex];
-        const tabId = tab?.tabId;
+        if (!(await sameVideo(tab))) return { error: 'Video changed. Skip to move on.' };
         const playlistId = message.type === 'ADD_TO_DEFAULT'
           ? state.defaultPlaylistId
           : message.playlistId;
@@ -187,67 +206,58 @@ async function handleMessageNow(message) {
             return { ok: true };
           }
         }
-        advance(state);
-        await setState(state);
-        closeTab(tabId);
-        startHeartbeat();
-        scheduleProcessNext();
+        await finishTab(state, tab);
       }
       return { ok: true };
     }
 
     case 'REMOVE_AND_SKIP': {
-      if (state.status === 'reviewing' || state.status === 'paused') {
-        clearTimeout(reviewTimer);
-        reviewTimer = null;
-        const tab = state.allTabs[state.currentIndex];
-        const tabId = tab?.tabId;
-        dropFailedRow(state, tab);
-        if (tab && tab.isYouTube) {
-          // Look up which playlists contain this video
-          const { playlistMap } = await chrome.storage.session.get('playlistMap');
-          const entries = (playlistMap && playlistMap[tab.videoId]) || [];
-          const plIds = entries.map(e => e.id);
-          let removedCount = 0;
-          try {
-            if (plIds.length > 0) {
-              const removed = await removeVideoFromPlaylists(tab.videoId, plIds);
-              removedCount = removed.length;
-              // Keep the session map in step with what was actually removed
-              const left = entries.filter(e => !removed.includes(e.id));
-              if (left.length > 0) playlistMap[tab.videoId] = left;
-              else delete playlistMap[tab.videoId];
-              await chrome.storage.session.set({ playlistMap });
-            }
-            state.results.push({
-              videoId: tab.videoId,
-              title: tab.title,
-              status: 'removed',
-              reason: removedCount > 0
-                ? `Removed from ${removedCount} playlist${removedCount !== 1 ? 's' : ''}`
-                : 'Not in any playlists',
-            });
-          } catch (err) {
-            if (err instanceof QuotaExceededError) {
-              state.quotaError = err.message;
-              state.status = 'complete';
-              state.currentTab = null;
-              await setState(state);
-              stopHeartbeat();
-              return { ok: true };
-            }
-            state.results.push({
-              videoId: tab.videoId, title: tab.title,
-              status: 'error', error: err.message,
-            });
-          }
-        }
-        advance(state);
-        await setState(state);
-        closeTab(tabId);
-        startHeartbeat();
-        scheduleProcessNext();
+      const tab = state.currentTab;
+      if (state.status !== 'paused' || !message.reviewId ||
+          message.videoId !== tab.videoId || message.tabId !== tab.tabId ||
+          !(await sameVideo(tab))) {
+        return { error: 'Video changed or closed. Removal cancelled.' };
       }
+      const { playlistMap } = await chrome.storage.session.get('playlistMap');
+      const entries = playlistMap?.[tab.videoId] || [];
+      if (!entries.length || entries.length !== message.playlistIds?.length ||
+          entries.some((entry, i) => entry.id !== message.playlistIds[i])) {
+        return { error: 'Playlist selection changed. Check again.' };
+      }
+      dropFailedRow(state, tab);
+      // Consume the confirmation and checkpoint each completed playlist.
+      tab.reviewId = crypto.randomUUID();
+      state.allTabs[state.currentIndex] = tab;
+      await chrome.storage.session.set({ state });
+      const base = { tabId: tab.tabId, videoId: tab.videoId, title: tab.title };
+      for (const entry of entries) {
+        try {
+          const deleted = await removeVideoFromPlaylist(tab.videoId, entry.id);
+          if (deleted) tab.removedCount = (tab.removedCount || 0) + 1;
+          const left = playlistMap[tab.videoId].filter(e => e.id !== entry.id);
+          if (left.length) playlistMap[tab.videoId] = left;
+          else delete playlistMap[tab.videoId];
+          tab.existingPlaylists = left.map(e => e.title);
+          await chrome.storage.session.set({ playlistMap, state });
+        } catch (err) {
+          const error = `Removed from ${tab.removedCount || 0} so far. ${entry.title}: ${err.message}`;
+          state.results.push({ ...base, status: 'error', error });
+          if (err instanceof QuotaExceededError) {
+            state.quotaError = err.message;
+            state.status = 'complete';
+            state.currentTab = null;
+            stopHeartbeat();
+          }
+          await setState(state);
+          return { ok: false };
+        }
+      }
+      const count = tab.removedCount || 0;
+      state.results.push({
+        ...base, status: count ? 'removed' : 'skipped',
+        reason: count ? `Removed from ${count} playlist${count === 1 ? '' : 's'}` : 'Already absent',
+      });
+      await finishTab(state, tab);
       return { ok: true };
     }
 
@@ -261,31 +271,11 @@ async function handleMessageNow(message) {
       return { ok: true };
     }
 
-    case 'SKIP_REVIEWING': {
-      if (state.status === 'reviewing') {
-        clearTimeout(reviewTimer);
-        reviewTimer = null;
-        const tab = state.allTabs[state.currentIndex];
-        const tabId = tab?.tabId;
-        if (tab) {
-          state.results.push({
-            videoId: tab.videoId || null,
-            title: tab.title,
-            status: 'skipped',
-          });
-        }
-        advance(state);
-        await setState(state);
-        closeTab(tabId);
-        scheduleProcessNext();
-      }
-      return { ok: true };
-    }
-
+    case 'SKIP_REVIEWING':
     case 'SKIP': {
-      if (state.status === 'paused') {
+      if (['paused', 'reviewing'].includes(state.status)) {
+        clearTimeout(reviewTimer);
         const tab = state.allTabs[state.currentIndex];
-        const tabId = tab?.tabId;
         dropFailedRow(state, tab);
         if (tab) {
           state.results.push({
@@ -294,11 +284,7 @@ async function handleMessageNow(message) {
             status: 'skipped',
           });
         }
-        advance(state);
-        await setState(state);
-        closeTab(tabId);
-        startHeartbeat();
-        scheduleProcessNext();
+        await finishTab(state, tab);
       }
       return { ok: true };
     }
@@ -324,6 +310,7 @@ async function handleMessageNow(message) {
         clearTimeout(reviewTimer);
         reviewTimer = null;
         state.status = 'complete';
+        state.waitingForTabLoad = null;
         state.currentTab = null;
         state.reviewUntil = null;
         await setState(state);
@@ -440,6 +427,7 @@ async function processNextNow() {
     // Look up which playlists already hold this video
     const { playlistMap } = await chrome.storage.session.get('playlistMap');
     const entries = (playlistMap && playlistMap[tabInfo.videoId]) || [];
+    tabInfo.reviewId = crypto.randomUUID();
     tabInfo.existingPlaylists = entries.map(e => e.title);
     state.allTabs[state.currentIndex] = tabInfo;
 
@@ -458,36 +446,39 @@ async function processNextNow() {
 
 async function doFinishReview(state) {
   const tab = state.allTabs[state.currentIndex];
-  const tabId = tab?.tabId;
+  if (!(await sameVideo(tab))) {
+    state.results.push({ videoId: tab.videoId, title: tab.title, status: 'skipped', reason: 'Tab changed or closed' });
+    advance(state);
+    await setState(state);
+    scheduleProcessNext();
+    return;
+  }
 
   if (tab && tab.isYouTube) {
     const outcome = await addAndRecord(state, tab, state.defaultPlaylistId);
     if (outcome === 'quota') return;
     if (outcome === 'error') {
-      await pauseOnFailedAdd(state);
+      await pauseReview(state);
       return;
     }
   }
 
-  advance(state);
-  await setState(state);
-  closeTab(tabId);
-  scheduleProcessNext();
+  await finishTab(state, tab);
 }
 
-// Whatever the user does after a failed add replaces its error row, so each
+// Whatever the user does after a failed operation replaces its error row, so each
 // video appears once in the history and the totals.
 function dropFailedRow(state, tab) {
   const last = state.results[state.results.length - 1];
   if (state.status === 'paused' && tab && last && last.status === 'error' &&
-      last.videoId === tab.videoId) {
+      last.tabId === tab.tabId) {
     state.results.pop();
   }
 }
 
 // A failed add leaves the tab open and pauses the run, so the video is not
 // lost. Skip, or add it to a playlist, to carry on.
-async function pauseOnFailedAdd(state) {
+async function pauseReview(state) {
   clearTimeout(reviewTimer);
   reviewTimer = null;
   state.status = 'paused';
@@ -501,23 +492,24 @@ async function pauseOnFailedAdd(state) {
 // the run on a quota error, and 'error' when the add failed for another
 // reason.
 async function addAndRecord(state, tab, playlistId) {
-  const base = { videoId: tab.videoId, title: tab.title, playlistId };
+  const base = { tabId: tab.tabId, videoId: tab.videoId, title: tab.title, playlistId };
   if (await isInPlaylist(tab.videoId, playlistId)) {
     state.results.push({ ...base, status: 'skipped', reason: 'Already in this playlist' });
     return;
   }
   try {
     const result = await addVideoToPlaylist(playlistId, tab.videoId);
+    await rememberInPlaylist(tab.videoId, playlistId);
     if (result.duplicate) {
       state.results.push({ ...base, status: 'skipped', reason: 'Already in this playlist' });
     } else {
       state.results.push({ ...base, status: 'added' });
     }
-    await rememberInPlaylist(tab.videoId, playlistId);
   } catch (err) {
     if (err instanceof QuotaExceededError) {
       state.results.push({ ...base, status: 'error', error: 'Quota exceeded' });
       state.quotaError = err.message;
+      state.reviewUntil = null;
       state.status = 'complete';
       state.currentTab = null;
       await setState(state);
@@ -565,7 +557,7 @@ export function onTabUpdated(tabId, changeInfo) {
 async function onTabLoaded(tabId) {
 
   const state = await getState();
-  if (state.waitingForTabLoad !== tabId) return;
+  if (state.status !== 'starting' || state.waitingForTabLoad !== tabId) return;
 
   chrome.scripting.executeScript({
     target: { tabId },
@@ -584,6 +576,21 @@ export function onTabRemoved(tabId) {
 
 async function removeTabFromRun(tabId) {
   const state = await getState();
+
+  if (state.currentTab?.tabId === tabId && ['reviewing', 'paused', 'starting'].includes(state.status)) {
+    clearTimeout(reviewTimer);
+    state.waitingForTabLoad = null;
+    chrome.alarms.clear('tab-load-timeout');
+    const { videoId, title } = state.currentTab;
+    const last = state.results.at(-1);
+    if (last?.status !== 'error' || last.tabId !== tabId) {
+      state.results.push({ videoId, title, status: 'skipped', reason: 'Tab closed' });
+    }
+    advance(state);
+    await setState(state);
+    scheduleProcessNext();
+    return;
+  }
 
   if (state.status !== 'idle' && state.status !== 'complete' && state.status !== 'stopped') {
     const idx = state.allTabs.findIndex((t, i) => i > state.currentIndex && t.tabId === tabId);
@@ -608,7 +615,7 @@ async function handleAlarm(alarm) {
     }
   } else if (alarm.name === 'tab-load-timeout') {
     const state = await getState();
-    if (state.waitingForTabLoad) {
+    if (state.status === 'starting' && state.waitingForTabLoad) {
       const tab = state.allTabs[state.currentIndex];
       if (tab) {
         state.results.push({

@@ -4,6 +4,10 @@ let playlists = [];
 let port = null;
 let countdownInterval = null;
 let lastResultsLength = 0;
+let lastFailure = null;
+let review = null;
+let pendingRemoval = null;
+let focusPlaylistFor = null;
 
 const screens = {
   auth: $('auth-screen'),
@@ -19,7 +23,10 @@ function showScreen(name) {
 
 function send(message) {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage(message, resolve);
+    chrome.runtime.sendMessage(message, response => {
+      const error = chrome.runtime.lastError;
+      resolve(error ? { error: error.message } : response);
+    });
   });
 }
 
@@ -73,9 +80,12 @@ function showError(errorMsg, action) {
 }
 
 function checkForNewResults(state) {
-  if (!state.results || state.results.length <= lastResultsLength) return;
-
-  const newResults = state.results.slice(lastResultsLength);
+  const results = state.results;
+  // A retry updates the failed row in place, even when the count stays flat.
+  const replaced = lastFailure && results.length === lastResultsLength &&
+    JSON.stringify(results.at(-1)) !== lastFailure;
+  const newResults = results.slice(replaced ? lastResultsLength - 1 : lastResultsLength);
+  lastFailure = results.at(-1)?.status === 'error' ? JSON.stringify(results.at(-1)) : null;
   for (const r of newResults) {
     if (r.status === 'added') {
       const name = playlists.find(p => p.id === r.playlistId)?.title || 'playlist';
@@ -95,9 +105,16 @@ function checkForNewResults(state) {
 
 function renderState(state) {
   clearCountdown();
+  review = ['paused', 'reviewing'].includes(state?.status) ? state : null;
+  if (pendingRemoval && pendingRemoval.reviewId !== review?.currentTab?.reviewId) {
+    pendingRemoval = null;
+    $('remove-dialog').close();
+  }
+  $('playlist-hint').classList.toggle('hidden', state?.status !== 'reviewing');
 
   if (!state || state.status === 'idle') {
     lastResultsLength = 0;
+    lastFailure = null;
     showScreen('setup');
     return;
   }
@@ -160,7 +177,7 @@ function renderState(state) {
   };
   const hideCount = state.status === 'preview' || state.status === 'loading';
   $('progress-text').textContent = labels[state.status] || 'Processing...';
-  $('progress-count').textContent = hideCount ? '' : `${current + 1} / ${total}`;
+  $('progress-count').textContent = hideCount ? '' : `${Math.min(current + 1, total)} / ${total}`;
   $('progress-fill').style.width = hideCount ? '0%' : `${pct}%`;
 
   // Current tab
@@ -203,6 +220,12 @@ function renderState(state) {
     startCountdown(state.reviewUntil);
   } else if (state.status === 'paused') {
     $('controls-paused').classList.remove('hidden');
+    if (focusPlaylistFor === tab.reviewId) $('override-playlist').focus();
+    focusPlaylistFor = null;
+    const last = state.results.at(-1);
+    const failed = last?.status === 'error' && last.tabId === tab.tabId;
+    $('review-error').classList.toggle('hidden', !failed);
+    $('review-error').textContent = failed ? last.error + ' Try again or skip.' : '';
   } else if (state.status === 'stopped') {
     $('controls-stopped').classList.remove('hidden');
   }
@@ -247,13 +270,14 @@ document.addEventListener('click', (e) => {
       const playlistId = $('default-playlist').value;
       if (!playlistId) return;
       const win = await chrome.windows.getCurrent();
-      await send({
+      const res = await send({
         type: 'START',
         defaultPlaylistId: playlistId,
         windowId: win.id,
         reviewDelayMs: countdownSeconds * 1000,
         forceRefresh: true,
       });
+      if (res?.error) showError(res.error, 'refreshing playlists');
     })();
   }
 });
@@ -378,7 +402,7 @@ function buildItemRow(r, index, context) {
   row.innerHTML = `
     ${thumbHtml}
     ${titleHtml}
-    <span class="badge badge-${r.status}"${badgeTitle}>${r.status}</span>
+    <span class="badge badge-${r.status}"${badgeTitle}>${r.status === 'error' ? 'failed' : r.status}</span>
     ${btnHtml}
   `;
   return row;
@@ -406,11 +430,16 @@ function renderResults(results) {
   const counts = {};
   for (const r of results) counts[r.status] = (counts[r.status] || 0) + 1;
 
-  const labels = { added: 'added', skipped: 'skipped', removed: 'removed', error: 'errors' };
-  const parts = Object.entries(labels)
-    .filter(([k]) => counts[k])
-    .map(([k, v]) => `${counts[k]} ${v}`);
-  $('results-summary').textContent = parts.join(', ') || 'No tabs processed';
+  const summary = $('results-summary');
+  summary.replaceChildren();
+  for (const status of ['added', 'skipped', 'removed', 'error']) {
+    const cell = document.createElement('span');
+    cell.className = 'badge-' + status;
+    const total = document.createElement('strong');
+    total.textContent = counts[status] || 0;
+    cell.append(total, status === 'error' ? 'Failed' : status[0].toUpperCase() + status.slice(1));
+    summary.append(cell);
+  }
 
   const list = $('results-list');
   list.innerHTML = '';
@@ -481,7 +510,7 @@ let quotaRefreshInterval = null;
 
 async function refreshQuota() {
   const stats = await send({ type: 'GET_QUOTA' });
-  if (!stats) return;
+  if (!stats || stats.error) return;
 
   const usedPct = Math.min(100, Math.round((stats.used / stats.limit) * 100));
   const remainingPct = Math.max(0, 100 - usedPct);
@@ -564,6 +593,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadCacheStats();
   startQuotaRefresh();
 
+  if (state?.error) return showError(state.error, 'loading review');
   if (state && state.status !== 'idle') {
     // Sync toast counter so reopening doesn't re-fire old toasts
     lastResultsLength = state.results?.length || 0;
@@ -635,19 +665,69 @@ $('live-countdown-up').addEventListener('click', () => {
   send({ type: 'ADJUST_TIMER', reviewDelayMs: countdownSeconds * 1000 });
 });
 
-$('pause-btn').addEventListener('click', () => send({ type: 'PAUSE' }));
-$('continue-btn').addEventListener('click', () => send({ type: 'CONTINUE' }));
-$('skip-reviewing-btn').addEventListener('click', () => send({ type: 'SKIP_REVIEWING' }));
-$('remove-reviewing-btn').addEventListener('click', () => send({ type: 'REMOVE_AND_SKIP' }));
-$('add-default-btn').addEventListener('click', () => send({ type: 'ADD_TO_DEFAULT' }));
-$('skip-btn').addEventListener('click', () => send({ type: 'SKIP' }));
-$('remove-paused-btn').addEventListener('click', () => send({ type: 'REMOVE_AND_SKIP' }));
+async function act(type, extra = {}) {
+  const reviewId = review?.currentTab?.reviewId;
+  if (!reviewId) return;
+  const result = await send({ type, reviewId, ...extra });
+  if (result?.error) showToast(result.error, 'error');
+  return result;
+}
+
+async function confirmRemoval() {
+  const result = await act('PREPARE_REMOVE');
+  if (!result?.tab || result.tab.reviewId !== review?.currentTab?.reviewId) return;
+  const { tab, entries } = result;
+  if (!entries.length) {
+    showToast('No known playlists. Choose Skip to close the tab.', 'info');
+    return;
+  }
+  const dialog = $('remove-dialog');
+  if (dialog.open) return;
+  pendingRemoval = {
+    reviewId: tab.reviewId, tabId: tab.tabId, videoId: tab.videoId,
+    playlistIds: entries.map(entry => entry.id),
+  };
+  $('remove-detail').textContent =
+    `Remove every copy of “${cleanTitle(tab.title)}” (${tab.videoId}) from ${entries.map(e => e.title).join(', ')}? The tab will close on success.`;
+  dialog.returnValue = 'cancel';
+  dialog.showModal();
+}
+
+$('remove-dialog').addEventListener('close', event => {
+  const target = pendingRemoval;
+  pendingRemoval = null;
+  if (target && event.target.returnValue === 'remove') act('REMOVE_AND_SKIP', target);
+});
+
+$('pause-btn').addEventListener('click', () => act('PAUSE'));
+$('continue-btn').addEventListener('click', () => act('CONTINUE'));
+$('skip-reviewing-btn').addEventListener('click', () => act('SKIP_REVIEWING'));
+$('add-default-btn').addEventListener('click', () => act('ADD_TO_DEFAULT'));
+$('skip-btn').addEventListener('click', () => act('SKIP'));
+$('remove-reviewing-btn').addEventListener('click', confirmRemoval);
+$('remove-paused-btn').addEventListener('click', confirmRemoval);
+
+document.addEventListener('keydown', async event => {
+  if (!review || pendingRemoval || event.defaultPrevented || event.repeat || event.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      event.target.isContentEditable || event.target.closest('input, textarea, select, [role="textbox"], dialog')) return;
+  const key = event.key.toLowerCase();
+  const paused = review.status === 'paused';
+  if (!['p', 'c', 's', 'l'].includes(key)) return;
+  event.preventDefault();
+  if (key === 's') return act('SKIP');
+  if (key === 'c') return act(paused ? 'ADD_TO_DEFAULT' : 'CONTINUE');
+  if (key === 'l' && paused) return $('override-playlist').focus();
+  if (key === 'l') focusPlaylistFor = review.currentTab.reviewId;
+  if (!paused) await act('PAUSE');
+});
+
 $('resume-scan-btn').addEventListener('click', () => send({ type: 'RESUME_SCAN' }));
 $('finish-btn').addEventListener('click', () => send({ type: 'FINISH' }));
 
 $('override-btn').addEventListener('click', () => {
   const playlistId = $('override-playlist').value;
-  if (playlistId) send({ type: 'ADD_TO_PLAYLIST', playlistId });
+  if (playlistId) act('ADD_TO_PLAYLIST', { playlistId });
 });
 
 $('cancel-run-btn').addEventListener('click', async () => {
