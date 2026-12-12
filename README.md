@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="assets/youtube-tab-cruncher-light.svg">
+  <a href="assets/youtube-tab-cruncher-wordmark-light.svg">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/youtube-tab-cruncher-dark.svg">
-      <img src="assets/youtube-tab-cruncher-light.svg" alt="YouTube Tab Cruncher" height="120">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/youtube-tab-cruncher-wordmark-dark.svg">
+      <img src="assets/youtube-tab-cruncher-wordmark-light.svg" alt="YouTube Tab Cruncher" height="120">
     </picture>
   </a>
 </p>

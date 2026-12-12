@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="120" viewBox="0 0 690 120" role="img" aria-label="YouTube Tab Cruncher">
+  <title>YouTube Tab Cruncher</title>
+  <g transform="scale(.1171875)">
+  <rect x="88.96" y="75.13" width="844.53" height="851.98" rx="188.2" ry="188.2" fill="#FF0000"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M 245.35 253.46
+    A 54.95 54.95 0 0 1 300.30 199.34
+    L 722.05 199.34
+    A 54.95 54.95 0 0 1 777.00 254.29
+    L 777.00 506.79
+    A 32.86 32.86 0 0 1 747.84 539.39
+    L 747.84 256.67
+    A 27.11 27.11 0 0 0 720.73 228.36
+    L 301.29 228.36
+    A 27.11 27.11 0 0 0 274.18 255.47
+    L 274.18 539.39
+    A 32.86 32.86 0 0 1 245.35 506.79
+    Z"/>
+  <rect x="274.18" y="300.28" width="473.66" height="27.95" fill="#FFFFFF"/>
+  <circle cx="312.80" cy="264.80" r="14.80" fill="#FFFFFF"/>
+  <circle cx="362.44" cy="264.78" r="14.81" fill="#FFFFFF"/>
+  <circle cx="412.02" cy="264.72" r="14.84" fill="#FFFFFF"/>
+  <path fill="#FFFFFF" d="
+    M 503.40 374.17
+    L 519.06 374.17
+    A 13 13 0 0 1 531.57 387.17
+    L 531.57 489.55
+    L 579.38 489.55
+    A 12.93 12.93 0 0 1 583.85 510.63
+    L 519.45 575.94
+    A 11.70 11.70 0 0 1 502.78 575.92
+    L 438.61 510.63
+    A 12.93 12.93 0 0 1 443.08 489.55
+    L 490.40 489.55
+    L 490.40 387.17
+    A 13 13 0 0 1 503.40 374.17
+    Z"/>
+  <rect x="339.36" y="608.21" width="343.64" height="38.96" rx="19.48" ry="19.48" fill="#FFFFFF"/>
+  <rect x="339.36" y="679.80" width="343.64" height="39.03" rx="19.51" ry="19.51" fill="#FFFFFF"/>
+  <rect x="339.36" y="752.25" width="343.64" height="38.94" rx="19.47" ry="19.47" fill="#FFFFFF"/>
+  </g>
+  <text x="127" y="78" fill="#f0f6fc" font-family="Arial, Helvetica, sans-serif" font-weight="700"
+        font-size="52" letter-spacing="-1" textLength="550" lengthAdjust="spacingAndGlyphs">YouTube Tab Cruncher</text>
+</svg>
