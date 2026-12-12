@@ -1,16 +1,19 @@
 <p align="center">
-  <img src="assets/logo.png" alt="YouTube Tab Cruncher logo" width="96">
+  <a href="assets/youtube-tab-cruncher-light.svg">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/youtube-tab-cruncher-dark.svg">
+      <img src="assets/youtube-tab-cruncher-light.svg" alt="YouTube Tab Cruncher" height="120">
+    </picture>
+  </a>
 </p>
 
-<h1 align="center">YouTube Tab Cruncher</h1>
+<h1 align="center">Turn Open YouTube Tabs into a Playlist in Chrome</h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Chrome-114%2B-4285F4.svg" alt="Chrome 114+">
   <img src="https://img.shields.io/badge/YouTube%20Data%20API-v3-FF0000.svg" alt="YouTube Data API v3">
 </p>
-
-A Chrome extension that turns a window full of YouTube tabs into a playlist. You open a handful of videos that look worth watching later, then do the same for a few more channels. Now you have 40 tabs and Chrome is using half your memory on videos you haven't watched. Filing each one into a playlist by hand takes forever, so the tabs sit there.
 
 Pick a destination playlist, hit **Go**, and the extension walks through each tab with a short countdown. It shows you the video, adds it to the playlist you picked and closes the tab. You only step in when a video needs a different playlist or doesn't belong. Everything else is added and closed automatically.
 
